@@ -5,7 +5,6 @@ node_exporter_version="1.9.1"
 state_dir="${XDG_STATE_HOME:-$HOME/.local/state}/system-monitor"
 pid_file="$state_dir/node_exporter.pid"
 log_file="$state_dir/node_exporter.log"
-gateway_url="${GATEWAY_URL:-http://localhost:8000}"
 temporary_download_dir=""
 
 cleanup() {
@@ -86,34 +85,6 @@ process_is_running() {
   local pid="$1"
   [[ "$pid" =~ ^[0-9]+$ ]] && kill -0 "$pid" 2>/dev/null &&
     [[ "$(ps -p "$pid" -o comm= | tr -d '[:space:]')" == node_exporter ]]
-}
-
-register_scrape_job() {
-  local response status body
-  response="$(curl --silent --show-error --write-out $'\n%{http_code}' \
-    --request POST "${gateway_url%/}/api/v1/scrape" \
-    --header 'Content-Type: application/json' \
-    --data '{"job_name":"node-exporter","targets":["host.docker.internal:9100"]}')"
-  status="${response##*$'\n'}"
-  body="${response%$'\n'*}"
-
-  case "$status" in
-    201)
-      printf '%s\n' "$body"
-      ;;
-    409)
-      if [[ "$body" == *'"job_name is already registered"'* ]]; then
-        printf '%s\n' 'node-exporter is already registered'
-      else
-        printf '%s\n' "$body" >&2
-        return 1
-      fi
-      ;;
-    *)
-      printf '%s\n' "$body" >&2
-      return 1
-      ;;
-  esac
 }
 
 start_metrics() {
