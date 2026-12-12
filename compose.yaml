@@ -13,6 +13,16 @@ services:
     volumes:
       - prometheus-config:/etc/prometheus
       - historical-data:/data
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - from urllib.request import urlopen; urlopen('http://127.0.0.1:8000/health', timeout=2)
+      interval: 5s
+      timeout: 3s
+      retries: 20
+      start_period: 5s
 
   prometheus:
     image: prom/prometheus:v3.2.1
@@ -27,8 +37,21 @@ services:
     volumes:
       - prometheus-config:/etc/prometheus:ro
       - prometheus-data:/prometheus
+    healthcheck:
+      test:
+        - CMD
+        - wget
+        - -q
+        - -O
+        - /dev/null
+        - http://127.0.0.1:9090/-/ready
+      interval: 5s
+      timeout: 3s
+      retries: 20
+      start_period: 5s
     depends_on:
-      - gateway
+      gateway:
+        condition: service_healthy
 
 volumes:
   prometheus-config:
