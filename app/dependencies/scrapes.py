@@ -1,9 +1,6 @@
 import hashlib
 import json
-import os
 import re
-import tempfile
-import threading
 from pathlib import Path
 from urllib.request import Request, urlopen
 
@@ -11,8 +8,8 @@ import yaml
 from fastapi import Depends
 from pydantic import BaseModel, ConfigDict, Field, StrictStr, field_validator
 
-configuration_lock = threading.Lock()
-duration_pattern = re.compile(r"(?:(\d+)y)?(?:(\d+)w)?(?:(\d+)d)?(?:(\d+)h)?(?:(\d+)m)?(?:(\d+)s)?(?:(\d+)ms)?")
+from app.dependencies.prometheus import duration_pattern, get_prometheus_config_dir, get_prometheus_url
+
 target_pattern = re.compile(r"(?:[A-Za-z0-9](?:[A-Za-z0-9.-]*[A-Za-z0-9])?|\[[0-9A-Fa-f:]+\]):([0-9]{1,5})")
 
 
@@ -48,18 +45,10 @@ class ScrapeConfiguration(BaseModel):
         return value
 
 
-def get_prometheus_config_dir() -> Path:
-    return Path(os.getenv("PROMETHEUS_CONFIG_DIR", "/etc/prometheus"))
-
-
 def get_scrape_config_dir(
     prometheus_config_dir: Path = Depends(get_prometheus_config_dir),
 ) -> Path:
     return prometheus_config_dir / "scrape_configs"
-
-
-def get_prometheus_url() -> str:
-    return os.getenv("PROMETHEUS_URL", "http://prometheus:9090")
 
 
 def get_registered_scrapes(scrape_config_dir: Path) -> list[dict]:
@@ -125,18 +114,3 @@ def include_registered_scrapes(config: dict, scrape_config_dir: Path) -> dict:
 
     return config
 
-
-def atomic_write(path: Path, contents: str) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    temporary_path = None
-    try:
-        with tempfile.NamedTemporaryFile(
-            mode="w", encoding="utf-8", dir=path.parent, delete=False
-        ) as temporary_file:
-            temporary_file.write(contents)
-            temporary_path = Path(temporary_file.name)
-        temporary_path.chmod(0o644)
-        os.replace(temporary_path, path)
-    finally:
-        if temporary_path is not None:
-            temporary_path.unlink(missing_ok=True)

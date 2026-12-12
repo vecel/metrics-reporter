@@ -30,11 +30,15 @@ services:
 
   integration-test:
     image: python:3.12-slim
-    command: [python, /tests/test_scrapes.py]
+    command:
+      - sh
+      - -c
+      - python /tests/test_scrapes.py && python /tests/test_alerts.py
     environment:
       GATEWAY_URL: http://gateway:8000
     volumes:
       - ./test_scrapes.py:/tests/test_scrapes.py:ro
+      - ./test_alerts.py:/tests/test_alerts.py:ro
     depends_on:
       prometheus:
         condition: service_started

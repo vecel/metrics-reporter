@@ -1,23 +1,25 @@
 import json
 from pathlib import Path
 from urllib.error import URLError
-from urllib.request import Request, urlopen
 
 import yaml
 from fastapi import APIRouter, Depends, HTTPException, Query
 
 from app.dependencies.scrapes import (
     ScrapeConfiguration,
-    atomic_write,
-    configuration_lock,
     get_known_job_names,
-    get_prometheus_config_dir,
-    get_prometheus_url,
     get_registered_scrapes,
     get_scrape_config_dir,
     get_scrape_config_path,
     include_registered_scrapes,
     load_prometheus_config,
+)
+from app.dependencies.prometheus import (
+    atomic_write,
+    configuration_lock,
+    get_prometheus_config_dir,
+    get_prometheus_url,
+    reload_prometheus,
 )
 
 router = APIRouter(prefix="/api/v1/scrapes", tags=["scrapes"])
@@ -82,9 +84,7 @@ def register_scrape(
 
             atomic_write(scrape_config_path, scrape_config_contents)
             try:
-                request = Request(f"{prometheus_url}/-/reload", method="POST")
-                with urlopen(request, timeout=5):
-                    pass
+                reload_prometheus(prometheus_url)
             except (URLError, OSError) as error:
                 if previous_scrape_config is None:
                     scrape_config_path.unlink(missing_ok=True)
@@ -129,9 +129,7 @@ def remove_scrape(
 
             scrape_config_path.unlink()
             try:
-                request = Request(f"{prometheus_url}/-/reload", method="POST")
-                with urlopen(request, timeout=5):
-                    pass
+                reload_prometheus(prometheus_url)
             except (URLError, OSError) as error:
                 atomic_write(scrape_config_path, previous_scrape_config)
                 raise HTTPException(

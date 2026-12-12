@@ -44,7 +44,7 @@ def get_scrapes() -> dict:
     raise AssertionError("Gateway did not return scrape configuration")
 
 
-print(f"TEST: scrape list/create/delete (job={job_name})", flush=True)
+print(f"TEST: scrape list/create/delete (job={job_name})")
 
 initial_configuration = get_scrapes()
 initial_jobs = {
@@ -97,3 +97,5 @@ finally:
     if registered:
         delete_url = f"{scrapes_url}?{urlencode({'job_name': job_name})}"
         request("DELETE", delete_url)
+
+print("\n")
