@@ -12,7 +12,8 @@ COPY app ./app
 COPY prometheus.yml /etc/prometheus/prometheus.yml
 RUN useradd --create-home --uid 10001 appuser \
     && mkdir -p /etc/prometheus/scrape_configs /etc/prometheus/alert_configs \
-    && chown -R appuser:appuser /app /etc/prometheus
+    && mkdir -p /data \
+    && chown -R appuser:appuser /app /etc/prometheus /data
 
 USER appuser
 

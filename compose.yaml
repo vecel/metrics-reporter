@@ -6,13 +6,19 @@ services:
     environment:
       PROMETHEUS_CONFIG_DIR: /etc/prometheus
       PROMETHEUS_URL: http://prometheus:9090
+      HISTORICAL_API_TOKEN: token
+      HISTORICAL_INITIAL_CREDITS: 10
+      HISTORICAL_CREDIT_REFRESH_SECONDS: 60
+      HISTORICAL_CREDITS_DB: /data/historical-credits.sqlite3
     volumes:
       - prometheus-config:/etc/prometheus
+      - historical-data:/data
 
   prometheus:
     image: prom/prometheus:v3.2.1
     command:
       - "--config.file=/etc/prometheus/prometheus.yml"
+      - "--storage.tsdb.path=/prometheus"
       - "--web.enable-lifecycle"
     ports:
       - "9090:9090"
@@ -20,8 +26,11 @@ services:
       - "host.docker.internal:host-gateway"
     volumes:
       - prometheus-config:/etc/prometheus:ro
+      - prometheus-data:/prometheus
     depends_on:
       - gateway
 
 volumes:
   prometheus-config:
+  historical-data:
+  prometheus-data:

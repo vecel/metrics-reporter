@@ -5,8 +5,13 @@ services:
     environment:
       PROMETHEUS_CONFIG_DIR: /etc/prometheus
       PROMETHEUS_URL: http://prometheus:9090
+      HISTORICAL_API_TOKEN: integration-test-token
+      HISTORICAL_INITIAL_CREDITS: 2
+      HISTORICAL_CREDIT_REFRESH_SECONDS: 5
+      HISTORICAL_CREDITS_DB: /data/historical-credits.sqlite3
     volumes:
       - prometheus-config:/etc/prometheus
+      - historical-data:/data
     healthcheck:
       test:
         - CMD
@@ -21,9 +26,11 @@ services:
     image: prom/prometheus:v3.2.1
     command:
       - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.path=/prometheus
       - --web.enable-lifecycle
     volumes:
       - prometheus-config:/etc/prometheus:ro
+      - prometheus-data:/prometheus
     depends_on:
       gateway:
         condition: service_healthy
@@ -33,15 +40,19 @@ services:
     command:
       - sh
       - -c
-      - python /tests/test_scrapes.py && python /tests/test_alerts.py
+      - python /tests/test_scrapes.py && python /tests/test_alerts.py && python /tests/test_historical.py
     environment:
       GATEWAY_URL: http://gateway:8000
+      HISTORICAL_API_TOKEN: integration-test-token
     volumes:
       - ./test_scrapes.py:/tests/test_scrapes.py:ro
       - ./test_alerts.py:/tests/test_alerts.py:ro
+      - ./test_historical.py:/tests/test_historical.py:ro
     depends_on:
       prometheus:
         condition: service_started
 
 volumes:
   prometheus-config:
+  historical-data:
+  prometheus-data:
