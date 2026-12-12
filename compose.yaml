@@ -3,14 +3,25 @@ services:
     build: .
     ports:
       - "8000:8000"
+    environment:
+      PROMETHEUS_CONFIG_DIR: /etc/prometheus
+      PROMETHEUS_URL: http://prometheus:9090
+    volumes:
+      - prometheus-config:/etc/prometheus
 
   prometheus:
     image: prom/prometheus:v3.2.1
     command:
       - "--config.file=/etc/prometheus/prometheus.yml"
+      - "--web.enable-lifecycle"
     ports:
       - "9090:9090"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     volumes:
-      - ./prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - prometheus-config:/etc/prometheus:ro
     depends_on:
       - gateway
+
+volumes:
+  prometheus-config:

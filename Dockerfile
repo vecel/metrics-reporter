@@ -9,8 +9,10 @@ COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 
 COPY app ./app
+COPY prometheus.yml /etc/prometheus/prometheus.yml
 RUN useradd --create-home --uid 10001 appuser \
-    && chown -R appuser:appuser /app
+    && mkdir -p /etc/prometheus/scrape_configs \
+    && chown -R appuser:appuser /app /etc/prometheus
 
 USER appuser
 

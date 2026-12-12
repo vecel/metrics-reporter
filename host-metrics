@@ -1,0 +1,176 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+node_exporter_version="1.9.1"
+state_dir="${XDG_STATE_HOME:-$HOME/.local/state}/system-monitor"
+pid_file="$state_dir/node_exporter.pid"
+log_file="$state_dir/node_exporter.log"
+gateway_url="${GATEWAY_URL:-http://localhost:8000}"
+temporary_download_dir=""
+
+cleanup() {
+  if [[ -n "$temporary_download_dir" ]]; then
+    rm -rf -- "$temporary_download_dir"
+  fi
+}
+trap cleanup EXIT
+
+usage() {
+  printf 'Usage: %s start|stop\n' "$0" >&2
+  exit 2
+}
+
+resolve_binary() {
+  if [[ -n "${NODE_EXPORTER_BIN:-}" ]]; then
+    [[ -x "$NODE_EXPORTER_BIN" ]] || {
+      printf 'NODE_EXPORTER_BIN is not executable: %s\n' "$NODE_EXPORTER_BIN" >&2
+      return 1
+    }
+    printf '%s\n' "$NODE_EXPORTER_BIN"
+    return
+  fi
+
+  if command -v node_exporter >/dev/null 2>&1; then
+    command -v node_exporter
+    return
+  fi
+
+  [[ "$(uname -s)" == Linux ]] || {
+    printf 'Automatic installation is supported on Linux only.\n' >&2
+    return 1
+  }
+
+  local architecture
+  case "$(uname -m)" in
+    x86_64) architecture=amd64 ;;
+    aarch64|arm64) architecture=arm64 ;;
+    armv7l|armv7*) architecture=armv7 ;;
+    i386|i686) architecture=386 ;;
+    *)
+      printf 'Unsupported Linux architecture: %s\n' "$(uname -m)" >&2
+      return 1
+      ;;
+  esac
+
+  local install_dir="$HOME/.local/bin"
+  local binary="$install_dir/node_exporter"
+  if [[ -x "$binary" ]]; then
+    printf '%s\n' "$binary"
+    return
+  fi
+
+  local archive="node_exporter-${node_exporter_version}.linux-${architecture}.tar.gz"
+  local release_url="https://github.com/prometheus/node_exporter/releases/download/v${node_exporter_version}"
+  temporary_download_dir="$(mktemp -d)"
+
+  mkdir -p "$install_dir"
+  curl --fail --silent --show-error --location \
+    "$release_url/$archive" --output "$temporary_download_dir/$archive"
+  curl --fail --silent --show-error --location \
+    "$release_url/sha256sums.txt" --output "$temporary_download_dir/sha256sums.txt"
+  awk -v archive="$archive" '$2 == archive || $2 == "*" archive { print }' \
+    "$temporary_download_dir/sha256sums.txt" > "$temporary_download_dir/checksum.txt"
+  [[ -s "$temporary_download_dir/checksum.txt" ]] || {
+    printf 'No checksum found for %s\n' "$archive" >&2
+    return 1
+  }
+  (cd "$temporary_download_dir" && sha256sum --check checksum.txt >&2)
+  tar -xzf "$temporary_download_dir/$archive" -C "$temporary_download_dir"
+  install -m 755 \
+    "$temporary_download_dir/node_exporter-${node_exporter_version}.linux-${architecture}/node_exporter" \
+    "$binary"
+  printf '%s\n' "$binary"
+}
+
+process_is_running() {
+  local pid="$1"
+  [[ "$pid" =~ ^[0-9]+$ ]] && kill -0 "$pid" 2>/dev/null &&
+    [[ "$(ps -p "$pid" -o comm= | tr -d '[:space:]')" == node_exporter ]]
+}
+
+register_scrape_job() {
+  local response status body
+  response="$(curl --silent --show-error --write-out $'\n%{http_code}' \
+    --request POST "${gateway_url%/}/api/v1/scrape" \
+    --header 'Content-Type: application/json' \
+    --data '{"job_name":"node-exporter","targets":["host.docker.internal:9100"]}')"
+  status="${response##*$'\n'}"
+  body="${response%$'\n'*}"
+
+  case "$status" in
+    201)
+      printf '%s\n' "$body"
+      ;;
+    409)
+      if [[ "$body" == *'"job_name is already registered"'* ]]; then
+        printf '%s\n' 'node-exporter is already registered'
+      else
+        printf '%s\n' "$body" >&2
+        return 1
+      fi
+      ;;
+    *)
+      printf '%s\n' "$body" >&2
+      return 1
+      ;;
+  esac
+}
+
+start_metrics() {
+  mkdir -p "$state_dir"
+
+  if [[ -f "$pid_file" ]]; then
+    local existing_pid
+    existing_pid="$(<"$pid_file")"
+    if process_is_running "$existing_pid"; then
+      printf 'node_exporter is already running (pid %s)\n' "$existing_pid"
+      return
+    fi
+    rm -f "$pid_file"
+  fi
+
+  local binary pid
+  binary="$(resolve_binary)"
+  nohup "$binary" \
+    --web.listen-address=0.0.0.0:9100 \
+    --path.rootfs=/ \
+    --path.procfs=/proc \
+    --path.sysfs=/sys \
+    > "$log_file" 2>&1 < /dev/null &
+  pid=$!
+  printf '%s\n' "$pid" > "$pid_file"
+
+  if ! curl --fail --silent --retry 10 --retry-connrefused \
+    --retry-delay 1 --max-time 2 http://127.0.0.1:9100/metrics >/dev/null; then
+    kill "$pid" 2>/dev/null || true
+    rm -f "$pid_file"
+    printf 'node_exporter did not start; see %s\n' "$log_file" >&2
+    return 1
+  fi
+
+  printf 'node_exporter started (pid %s); log: %s\n' "$pid" "$log_file"
+}
+
+stop_metrics() {
+  if [[ ! -f "$pid_file" ]]; then
+    printf 'node_exporter is not running\n'
+    return
+  fi
+
+  local pid
+  pid="$(<"$pid_file")"
+  if process_is_running "$pid"; then
+    kill "$pid"
+    printf 'node_exporter stopped (pid %s)\n' "$pid"
+  else
+    printf 'Removing stale node_exporter pid file\n'
+  fi
+  rm -f "$pid_file"
+}
+
+[[ $# == 1 ]] || usage
+case "$1" in
+  start) start_metrics ;;
+  stop) stop_metrics ;;
+  *) usage ;;
+esac
